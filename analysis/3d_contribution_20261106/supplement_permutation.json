@@ -1,0 +1,305 @@
+{
+  "protocol": {
+    "input": "analysis/sequence_structure_cys_20261106/branch_predictions.csv",
+    "input_sha256": "0332600a01d48478fc3f72f862864729a884fe43ecf4884db8deb1582f042954",
+    "n": 6387,
+    "outer_folds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "stratification": [
+      "outer_fold",
+      "exact_sequence_length"
+    ],
+    "same_group_donor_policy": "cyclic derangement within each fold/length stratum",
+    "weight_3d": 0.28,
+    "weight_sequence": 0.72,
+    "threshold": 0.47022256531284556,
+    "permutations": 2000,
+    "group_bootstraps": 2000,
+    "seed": 20261107,
+    "labels_used_for_permutation": false
+  },
+  "real": {
+    "sequence": {
+      "mcc": 0.8557990156055267,
+      "auroc": 0.9717875595832729,
+      "auprc": 0.9486434113221899,
+      "brier": 0.04758253567966531,
+      "errors": 371
+    },
+    "fusion": {
+      "mcc": 0.8593743376095823,
+      "auroc": 0.9741147894609989,
+      "auprc": 0.9524487312367446,
+      "brier": 0.0469382113639944,
+      "errors": 362
+    },
+    "delta_fusion_minus_sequence": {
+      "mcc": 0.0035753220040555256,
+      "auroc": 0.0023272298777260447,
+      "auprc": 0.0038053199145546834,
+      "brier": -0.0006443243156709147,
+      "errors": -9
+    },
+    "group_bootstrap_ci": {
+      "mcc": {
+        "mean": 0.003562076883964366,
+        "q025": -0.003152891675393471,
+        "q975": 0.01035446718014392
+      },
+      "auroc": {
+        "mean": 0.002311089913354927,
+        "q025": 0.0007855428828055705,
+        "q975": 0.004059960008901426
+      },
+      "auprc": {
+        "mean": 0.003723240514364251,
+        "q025": 0.0013974887031566435,
+        "q975": 0.006382245032893546
+      },
+      "brier": {
+        "mean": -0.0006307254498916224,
+        "q025": -0.0014338156359248418,
+        "q975": 0.000136026162407615
+      }
+    }
+  },
+  "permutation_null": {
+    "delta_fusion_minus_sequence": {
+      "mcc": {
+        "mean": -0.01546851647625747,
+        "std": 0.003234893953807792,
+        "q025": -0.022138060710693463,
+        "q50": -0.015453966507153805,
+        "q975": -0.009183921572687822
+      },
+      "auroc": {
+        "mean": -0.013882825372163012,
+        "std": 0.0013203652828461083,
+        "q025": -0.01645102831031628,
+        "q50": -0.013873870424906343,
+        "q975": -0.011307843960145687
+      },
+      "auprc": {
+        "mean": -0.02298708184144529,
+        "std": 0.002905330237508269,
+        "q025": -0.028976966322931282,
+        "q50": -0.02297661320696265,
+        "q975": -0.017536393101212387
+      },
+      "brier": {
+        "mean": 0.021720588865272197,
+        "std": 0.0006219797646544828,
+        "q025": 0.020481488947772658,
+        "q50": 0.021721183053875895,
+        "q975": 0.022931946755302468
+      }
+    },
+    "empirical_upper_p": {
+      "mcc": 0.0004997501249375312,
+      "auroc": 0.0004997501249375312,
+      "auprc": 0.0004997501249375312,
+      "brier": 0.0004997501249375312
+    },
+    "same_group_donor_minimum": 0,
+    "derangement_fallback_strata_total": 1252
+  },
+  "per_fold": [
+    {
+      "fold": 0,
+      "n": 1271,
+      "groups": 1052,
+      "true_delta": {
+        "mcc": -0.00010186151559754553,
+        "auroc": 0.0008724182769360711,
+        "auprc": 0.0036656649301485267,
+        "brier": -0.00046423614754786263,
+        "errors": 0
+      },
+      "direction": {
+        "mcc": "negative",
+        "auroc": "positive",
+        "auprc": "positive",
+        "brier": "negative",
+        "errors": "zero"
+      },
+      "null_mean": {
+        "mcc": -0.017112098852807005,
+        "auroc": -0.014807744413196721,
+        "auprc": -0.021150065298748796,
+        "brier": 0.02346762873030693
+      },
+      "null_q025": {
+        "mcc": -0.03100783046719447,
+        "auroc": -0.01942310018446288,
+        "auprc": -0.03240677717193931,
+        "brier": 0.0207454922341524
+      },
+      "null_q975": {
+        "mcc": -0.0040901725389113075,
+        "auroc": -0.009538805225437721,
+        "auprc": -0.011758959425986315,
+        "brier": 0.026148708959737532
+      }
+    },
+    {
+      "fold": 1,
+      "n": 1229,
+      "groups": 1051,
+      "true_delta": {
+        "mcc": 0.015915308288340535,
+        "auroc": -0.0006632783531518305,
+        "auprc": 0.003468016037115107,
+        "brier": 0.00020440214779887667,
+        "errors": -8
+      },
+      "direction": {
+        "mcc": "positive",
+        "auroc": "negative",
+        "auprc": "positive",
+        "brier": "positive",
+        "errors": "negative"
+      },
+      "null_mean": {
+        "mcc": -0.006212659146088891,
+        "auroc": -0.015063076972254175,
+        "auprc": -0.023154084834693146,
+        "brier": 0.021118055120838992
+      },
+      "null_q025": {
+        "mcc": -0.02087322750542188,
+        "auroc": -0.019920366641094363,
+        "auprc": -0.03627097822131019,
+        "brier": 0.018432449941058256
+      },
+      "null_q975": {
+        "mcc": 0.008582691765582443,
+        "auroc": -0.009718626134765368,
+        "auprc": -0.009229887320132813,
+        "brier": 0.023541464557209638
+      }
+    },
+    {
+      "fold": 2,
+      "n": 1273,
+      "groups": 1052,
+      "true_delta": {
+        "mcc": 0.0038916950571896702,
+        "auroc": 0.003459926727359619,
+        "auprc": 0.0038264865892485567,
+        "brier": -0.001852710631804498,
+        "errors": -2
+      },
+      "direction": {
+        "mcc": "positive",
+        "auroc": "positive",
+        "auprc": "positive",
+        "brier": "negative",
+        "errors": "negative"
+      },
+      "null_mean": {
+        "mcc": -0.018848623132101665,
+        "auroc": -0.015163007118963904,
+        "auprc": -0.024764097524809087,
+        "brier": 0.02151473197340961
+      },
+      "null_q025": {
+        "mcc": -0.03304932225002249,
+        "auroc": -0.02075672686949384,
+        "auprc": -0.03695332232772924,
+        "brier": 0.018669401260788504
+      },
+      "null_q975": {
+        "mcc": -0.004497668812781919,
+        "auroc": -0.009738185093061123,
+        "auprc": -0.012822914308113465,
+        "brier": 0.024307331707239914
+      }
+    },
+    {
+      "fold": 3,
+      "n": 1291,
+      "groups": 1052,
+      "true_delta": {
+        "mcc": -0.0013154713217791159,
+        "auroc": 0.0030783665445447417,
+        "auprc": 0.0031038195661259316,
+        "brier": -0.0008819217695747658,
+        "errors": 1
+      },
+      "direction": {
+        "mcc": "negative",
+        "auroc": "positive",
+        "auprc": "positive",
+        "brier": "negative",
+        "errors": "positive"
+      },
+      "null_mean": {
+        "mcc": -0.011314379299176362,
+        "auroc": -0.012574211419890983,
+        "auprc": -0.02276647129001614,
+        "brier": 0.019068211818324673
+      },
+      "null_q025": {
+        "mcc": -0.02341505066007469,
+        "auroc": -0.017852738807970676,
+        "auprc": -0.03566616449591229,
+        "brier": 0.016668205135164628
+      },
+      "null_q975": {
+        "mcc": 8.406837488389354e-05,
+        "auroc": -0.007171164328478301,
+        "auprc": -0.011976430784738177,
+        "brier": 0.021595270749283878
+      }
+    },
+    {
+      "fold": 4,
+      "n": 1323,
+      "groups": 1051,
+      "true_delta": {
+        "mcc": 0.00012908463133265435,
+        "auroc": 0.0004409220607068942,
+        "auprc": 0.0007687641900010478,
+        "brier": -0.0002111896156413301,
+        "errors": 0
+      },
+      "direction": {
+        "mcc": "positive",
+        "auroc": "positive",
+        "auprc": "positive",
+        "brier": "negative",
+        "errors": "zero"
+      },
+      "null_mean": {
+        "mcc": -0.021946272588269058,
+        "auroc": -0.01872713664652089,
+        "auprc": -0.031663560862590326,
+        "brier": 0.02344601408521454
+      },
+      "null_q025": {
+        "mcc": -0.03514440316640629,
+        "auroc": -0.024405878586353236,
+        "auprc": -0.04781752420454395,
+        "brier": 0.020765086536875182
+      },
+      "null_q975": {
+        "mcc": -0.00799585243278955,
+        "auroc": -0.012576037992316113,
+        "auprc": -0.016402811165501317,
+        "brier": 0.02609953521264696
+      }
+    }
+  ],
+  "limitations": [
+    "This is a post-hoc OOF permutation diagnostic, not a new trained model or independent validation.",
+    "The null preserves outer fold and exact sequence-length margins; group IDs are kept within folds and same-group donors are avoided, but this is not a full group-block permutation because groups can contain multiple lengths.",
+    "The structural branch also uses ESM2 sequence representations, so this cannot isolate geometric contribution.",
+    "Existing OOF calibration and upstream structural training lineage remain as documented in the source report.",
+    "Test1/Test2 are not used by this experiment and remain retrospective subsets previously seen during development."
+  ]
+}

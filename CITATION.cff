@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use GHXTox, please cite the associated paper and this software repository."
+title: "GHXTox: Peptide toxicity prediction by fusing a task-adapted protein language model with a pLDDT-aware three-scale 3D structural model"
+type: software
+version: "0.1.0"
+repository-code: "https://github.com/Liuyu-Xu/GHXTox"
+authors:
+  - family-names: Xu
+    given-names: Liuyu
+  - family-names: Gao
+    given-names: Kehan
+  - family-names: Hao
+    given-names: Lechen
+  - family-names: Zhang
+    given-names: Shengli
+    email: shengli0201@163.com
+keywords:
+  - peptide toxicity prediction
+  - protein language model
+  - structural deep learning
+  - pLDDT

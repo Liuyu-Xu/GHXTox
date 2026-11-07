@@ -618,8 +618,6 @@ def _reproducibility_manifest(output_dir: Path) -> dict[str, Any]:
         ),
         Path("runs/3d_v2_conformer_ensemble_candidate/best_model.pt"),
         Path("runs/prott5_structure_chemical_cross_attention_candidate/best_model.pt"),
-        Path("2025ToxMSRC.docx"),
-        Path.home() / "Downloads/2026JCIM.docx",
         Path(__file__),
         output_dir / "REPORT.md",
     ]

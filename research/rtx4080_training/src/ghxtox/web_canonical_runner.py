@@ -1,9 +1,10 @@
-"""Run one canonical GHXTox prediction for the private localhost web API.
+"""Run one research-candidate GHXTox prediction for the private localhost API.
 
 The program receives one JSON object on standard input and emits one
 ``PredictionResult`` object on standard output.  It deliberately executes the
-same complete sequence -> structure -> ESM2 feature -> 1D/3D fusion path as
-the current default.  It is an operator command, not a public web service.
+same complete sequence -> structure -> ESM2 feature -> 1D/3D fusion path
+recorded in this research snapshot.  It is an operator command, not a public
+web service or a replacement for the root package's public default.
 """
 
 from __future__ import annotations
@@ -21,7 +22,13 @@ from typing import Any
 import torch
 
 from ghxtox.esmfold_predict import generate_esmfold_structures
-from ghxtox.local_web_api import CANONICAL_MODEL, CANONICAL_THRESHOLD, _asset_root, _validate_sequence
+from ghxtox.local_web_api import (
+    CANONICAL_MODEL,
+    CANONICAL_THRESHOLD,
+    _asset_root,
+    _fold_manifest_path,
+    _validate_sequence,
+)
 from ghxtox.multidimensional_default import predict
 from ghxtox.plm_embed import attach_esm2_embeddings
 from ghxtox.preprocess import preprocess_fasta
@@ -51,7 +58,7 @@ def _link_canonical_asset(source: Path, destination: Path) -> None:
 
 
 def materialize_canonical_assets(asset_root: Path | None = None) -> dict[str, str]:
-    """Bind recovered immutable assets to the canonical public-predictor paths."""
+    """Bind recovered immutable assets to this snapshot's predictor paths."""
 
     root = _repo_root()
     source_root = asset_root or _asset_root()
@@ -60,7 +67,10 @@ def materialize_canonical_assets(asset_root: Path | None = None) -> dict[str, st
         source_root / "full_seed123.pt": root / "runs/lora_mamba_full/full_seed123.pt",
         source_root / "full_seed2025.pt": root / "runs/lora_mamba_full/full_seed2025.pt",
         source_root / "best_model.pt": root / "runs/multisource_1_30_full2795_rank_stable_candidate/best_model.pt",
-        source_root / "train_cdhit080_fallback_folds.csv": root / "data/folds/train_cdhit080_fallback_folds.csv",
+        _fold_manifest_path(
+            source_root,
+            fallback_to_snapshot=asset_root is None,
+        ): root / "data/folds/train_cdhit080_fallback_folds.csv",
     }
     for source, destination in mappings.items():
         if not source.is_file():
@@ -207,14 +217,14 @@ def _run(request: dict[str, Any]) -> dict[str, Any]:
         "confidence": confidence,
         "route": "structure",
         "analysisLevel": "full",
-        "routeReason": "Canonical fixed 0.72/0.28 sequence/structure fusion was run; no adaptive route policy was applied.",
+        "routeReason": "Research-candidate fixed 0.72/0.28 sequence/structure fusion was run; no adaptive route policy was applied.",
         "sequenceEvidence": _sequence_evidence(sequence),
         "structureEvidence": {
             "available": True,
             "meanPlddt": mean_plddt,
             "confidenceBand": "High" if mean_plddt >= 80 else "Moderate" if mean_plddt >= 70 else "Low",
-            "localGeometry": "ESMFold-derived single structure processed by the canonical 3D expert.",
-            "chemicalSites": "Canonical 3D chemical-site branch included in the expert checkpoint.",
+            "localGeometry": "ESMFold-derived single structure processed by the research-candidate 3D expert.",
+            "chemicalSites": "Research-candidate 3D chemical-site branch included in the expert checkpoint.",
             "cysteineTopology": "Not used: Soft-Cys topology did not pass frozen OOF promotion.",
             "residueConfidence": plddt,
         },

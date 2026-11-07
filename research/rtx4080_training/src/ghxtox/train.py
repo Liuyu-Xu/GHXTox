@@ -265,7 +265,10 @@ def _apply_coordinate_noise(
     base_std: float,
     plddt_scale: float,
 ) -> dict[str, Any]:
-    if base_std <= 0.0:
+    # Sequence-only and atom-only loaders deliberately omit structure tensors.
+    # Keep the shared training loop valid for those modalities even when a
+    # copied full-model config still contains coordinate-noise defaults.
+    if base_std <= 0.0 or "coords" not in batch:
         return batch
     mask = batch["mask"].bool()
     confidence = batch["plddt"].clamp(0.0, 1.0)
@@ -282,6 +285,58 @@ def _apply_coordinate_noise(
     if "chemical_site_coords" in batch:
         augmented["chemical_site_coords"] = batch["chemical_site_coords"] + noise.unsqueeze(2)
     return augmented
+
+
+_STRUCTURE_BATCH_KEYS = (
+    "coords",
+    "plddt",
+    "backbone_coords",
+    "backbone_mask",
+    "functional_group_coords",
+    "functional_group_mask",
+    "structure_features",
+    "chemical_site_coords",
+    "chemical_site_types",
+    "chemical_site_orientations",
+    "chemical_site_orientation_mask",
+    "chemical_site_mask",
+    "conformer_residue_features",
+    "conformer_global_features",
+    "conformer_available",
+    "conformer_source_features",
+    "conformer_graph_residue_coords",
+    "conformer_graph_plddt",
+    "conformer_graph_site_coords",
+    "conformer_graph_site_types",
+    "conformer_graph_site_mask",
+    "conformer_graph_conformer_mask",
+)
+
+
+def _shuffle_structure_batch(
+    batch: dict[str, Any],
+    *,
+    seed: int,
+    epoch: int,
+    batch_index: int,
+) -> dict[str, Any]:
+    """Break sequence-to-structure correspondence while preserving structure values."""
+
+    coords = batch.get("coords")
+    if not torch.is_tensor(coords) or coords.shape[0] < 2:
+        return batch
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(int(seed) + 1009 * int(epoch) + int(batch_index))
+    permutation = torch.randperm(coords.shape[0], generator=generator)
+    identity = torch.arange(coords.shape[0])
+    if torch.equal(permutation, identity):
+        permutation = torch.roll(identity, shifts=1)
+    shuffled = dict(batch)
+    for key in _STRUCTURE_BATCH_KEYS:
+        value = batch.get(key)
+        if torch.is_tensor(value) and value.shape[0] == coords.shape[0]:
+            shuffled[key] = value.index_select(0, permutation.to(value.device))
+    return shuffled
 
 
 def _supervised_contrastive_loss(
@@ -397,6 +452,8 @@ def _run_epoch(
     fusion_3d_bce_weight: float = 0.0,
     fusion_boundary_weight: float = 0.0,
     fusion_loss_available_only: bool = True,
+    structure_shuffle_seed: int | None = None,
+    epoch_index: int = 0,
 ) -> dict[str, Any]:
     training = optimizer is not None
     model.train(training)
@@ -416,8 +473,15 @@ def _run_epoch(
     }
     total_fusion_items = 0
 
-    for batch in loader:
+    for batch_index, batch in enumerate(loader):
         batch = move_batch_to_device(batch, device)
+        if structure_shuffle_seed is not None:
+            batch = _shuffle_structure_batch(
+                batch,
+                seed=structure_shuffle_seed,
+                epoch=epoch_index,
+                batch_index=batch_index,
+            )
         labels = batch["labels"]
         if labels is None:
             continue
@@ -603,6 +667,16 @@ def _run_epoch(
 def train(config: dict, args: argparse.Namespace) -> Path:
     set_seed(int(config.get("seed", 42)))
     train_cfg = config["train"]
+    modality = str(config.get("model", {}).get("modality", "fusion")).lower()
+    structure_shuffle_seed = None
+    if bool(train_cfg.get("structure_shuffle", False)):
+        if modality in {"sequence_only", "atom_only", "sequence_atom"}:
+            raise ValueError(
+                "train.structure_shuffle requires a structure-enabled modality."
+            )
+        structure_shuffle_seed = int(
+            train_cfg.get("structure_shuffle_seed", config.get("seed", 42))
+        )
     device = resolve_device(args.device)
     train_loader, val_loader = _make_loaders(
         train_path=args.train,
@@ -767,6 +841,8 @@ def train(config: dict, args: argparse.Namespace) -> Path:
                 decision_threshold=decision_threshold,
                 decision_margin=decision_margin,
                 positive_margin_multiplier=positive_margin_multiplier,
+                structure_shuffle_seed=structure_shuffle_seed,
+                epoch_index=epoch,
                 **fusion_loss_kwargs,
             )
             history.append({"epoch": epoch, "train": train_metrics})
@@ -875,6 +951,8 @@ def train(config: dict, args: argparse.Namespace) -> Path:
             decision_threshold=decision_threshold,
             decision_margin=decision_margin,
             positive_margin_multiplier=positive_margin_multiplier,
+            structure_shuffle_seed=structure_shuffle_seed,
+            epoch_index=epoch,
             **fusion_loss_kwargs,
         )
         with torch.no_grad():
@@ -888,6 +966,8 @@ def train(config: dict, args: argparse.Namespace) -> Path:
                 conformer_benefit_weight=conformer_benefit_weight,
                 conformer_source_center_weight=conformer_source_center_weight,
                 conformer_source_calibration_weight=conformer_source_calibration_weight,
+                structure_shuffle_seed=structure_shuffle_seed,
+                epoch_index=epoch,
                 **fusion_loss_kwargs,
             )
 

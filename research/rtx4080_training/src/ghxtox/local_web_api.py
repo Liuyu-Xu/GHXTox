@@ -28,7 +28,10 @@ PROTTOX_3DKD_RUN_LOCK = Lock()
 MPCE_3DKD_RUN_LOCK = Lock()
 
 
-CANONICAL_MODEL = "GHXTox-Multidimensional-Fusion"
+# This web boundary runs the research snapshot's six-seed candidate.  It is
+# deliberately named as a candidate so it cannot be mistaken for the tracked
+# public default (three seeds, 0.76/0.24, threshold 0.5063534555).
+CANONICAL_MODEL = "GHXTox-Research-SixSeed-Candidate"
 CANONICAL_THRESHOLD = 0.47022256531284556
 CANONICAL_WEIGHT_1D = 0.72
 STANDARD_AMINO_ACIDS = frozenset("ACDEFGHIKLMNPQRSTVWY")
@@ -39,9 +42,27 @@ def _repo_root() -> Path:
 
 
 def _asset_root() -> Path:
-    """Return the operator supplied asset root, or the local recovered bundle."""
+    """Return the operator-supplied asset root or this snapshot's run directory.
 
-    return Path(os.environ.get("GHXTOX_WEB_ASSET_ROOT", r"D:\\dachuang2026\\ziliao"))
+    Published source must not silently depend on a developer's workstation
+    path.  Operators with external checkpoints should set
+    ``GHXTOX_WEB_ASSET_ROOT`` explicitly.
+    """
+
+    configured = os.environ.get("GHXTOX_WEB_ASSET_ROOT", "").strip()
+    return Path(configured).expanduser() if configured else _repo_root() / "runs"
+
+
+def _fold_manifest_path(asset_root: Path, *, fallback_to_snapshot: bool = True) -> Path:
+    """Resolve the fold manifest from an asset bundle or this snapshot."""
+
+    filename = "train_cdhit080_fallback_folds.csv"
+    bundled = asset_root / filename
+    if bundled.is_file():
+        return bundled
+    if fallback_to_snapshot:
+        return _repo_root() / "data" / "folds" / filename
+    return bundled
 
 
 def _full_runner_command() -> str | None:
@@ -121,7 +142,10 @@ def canonical_assets(asset_root: Path | None = None) -> list[AssetStatus]:
         ("oof_seed_42", _repo_root() / "runs" / "lora_mamba_full" / "oof_seed42.json"),
         ("oof_seed_123", _repo_root() / "runs" / "lora_mamba_full" / "oof_seed123.json"),
         ("oof_seed_2025", _repo_root() / "runs" / "lora_mamba_full" / "oof_seed2025.json"),
-        ("fold_manifest", Path(r"D:\\dachuang2026\\ziliao\\train_cdhit080_fallback_folds.csv")),
+        (
+            "fold_manifest",
+            _repo_root() / "data" / "folds" / "train_cdhit080_fallback_folds.csv",
+        ),
     )
     return [AssetStatus(role, str(path), path.is_file(), _sha256(path)) for role, path in entries]
 
@@ -138,7 +162,10 @@ def quick_assets(asset_root: Path | None = None) -> list[AssetStatus]:
         ("oof_seed_42", repo / "runs" / "lora_mamba_full" / "oof_seed42.json"),
         ("oof_seed_123", repo / "runs" / "lora_mamba_full" / "oof_seed123.json"),
         ("oof_seed_2025", repo / "runs" / "lora_mamba_full" / "oof_seed2025.json"),
-        ("fold_manifest", root / "train_cdhit080_fallback_folds.csv"),
+        (
+            "fold_manifest",
+            _fold_manifest_path(root, fallback_to_snapshot=asset_root is None),
+        ),
     )
     return [AssetStatus(role, str(path), path.is_file(), _sha256(path)) for role, path in entries]
 
@@ -259,6 +286,8 @@ def runtime_status(asset_root: Path | None = None, runner: str | None = None) ->
         "reason": reason,
         "model": {
             "name": CANONICAL_MODEL,
+            "status": "research_only",
+            "public_default_unchanged": True,
             "weight_1d": CANONICAL_WEIGHT_1D,
             "decision_threshold": CANONICAL_THRESHOLD,
             "soft_cys_default_enabled": False,

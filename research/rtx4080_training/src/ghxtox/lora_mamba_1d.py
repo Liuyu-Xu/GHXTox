@@ -102,19 +102,59 @@ def _save_json(payload: dict, path: str | Path) -> None:
 
 
 def _load_fold_indices(
-    manifest: str | Path, validation_fold: int, expected_size: int
+    manifest: str | Path,
+    validation_fold: int,
+    expected_size: int,
+    source_indices: list[int] | None = None,
 ) -> tuple[list[int], list[int]]:
-    """Load train/validation indices from a fixed fold manifest (source_index -> fold)."""
+    """Load train/validation *positions* from a source-index fold manifest.
+
+    ``run_cv`` normally receives the complete manifest, but pilot runs may keep
+    only the first ``N`` records.  In that case the manifest still contains the
+    full source-index space, so validating it against ``N`` is incorrect.  The
+    optional ``source_indices`` argument maps the retained record positions to
+    their manifest indices while keeping the returned indices valid for the
+    records list passed to ``run_cv``.
+    """
     assignments: dict[int, int] = {}
     with Path(manifest).open("r", encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
-            assignments[int(row["source_index"])] = int(row["fold"])
-    if set(assignments) != set(range(expected_size)):
-        raise ValueError(
-            f"Fold manifest contains {len(assignments)} indices, expected exactly {expected_size}."
-        )
-    validation = [index for index, fold in assignments.items() if fold == validation_fold]
-    training = [index for index, fold in assignments.items() if fold != validation_fold]
+            source_index = int(row["source_index"])
+            if source_index in assignments:
+                raise ValueError(f"Fold manifest contains duplicate source_index {source_index}.")
+            assignments[source_index] = int(row["fold"])
+
+    if source_indices is None:
+        selected_source_indices = list(range(expected_size))
+        if set(assignments) != set(selected_source_indices):
+            raise ValueError(
+                f"Fold manifest contains {len(assignments)} indices, expected exactly {expected_size}."
+            )
+    else:
+        selected_source_indices = [int(index) for index in source_indices]
+        if len(selected_source_indices) != expected_size:
+            raise ValueError(
+                f"Selected source-index count is {len(selected_source_indices)}, expected {expected_size}."
+            )
+        if len(set(selected_source_indices)) != expected_size:
+            raise ValueError("Selected source indices must be unique.")
+        missing = sorted(set(selected_source_indices) - set(assignments))
+        if missing:
+            raise ValueError(
+                "Fold manifest is missing selected source indices: "
+                f"{missing[:5]}" + (" ..." if len(missing) > 5 else "")
+            )
+
+    validation = [
+        position
+        for position, source_index in enumerate(selected_source_indices)
+        if assignments[source_index] == validation_fold
+    ]
+    training = [
+        position
+        for position, source_index in enumerate(selected_source_indices)
+        if assignments[source_index] != validation_fold
+    ]
     if not training or not validation:
         raise ValueError(f"Fold {validation_fold} produced an empty train or validation subset.")
     return training, validation
@@ -350,15 +390,16 @@ class LoraMamba1D(nn.Module):
 # Data
 # ---------------------------------------------------------------------------
 class SequenceRecord:
-    __slots__ = ("sample_id", "sequence", "label", "length")
+    __slots__ = ("sample_id", "sequence", "label", "length", "source_index")
 
 
 def load_train_records(fold_manifest: str | Path) -> list[SequenceRecord]:
-    """Records from the CD-HIT 0.80 group-aware fold manifest (sample_id, sequence, label, fold)."""
+    """Load records and preserve the manifest ``source_index`` for fold mapping."""
     records: list[SequenceRecord] = []
     with Path(fold_manifest).open("r", encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle):
+        for position, row in enumerate(csv.DictReader(handle)):
             record = SequenceRecord()
+            record.source_index = int(row.get("source_index", position))
             record.sample_id = row["sample_id"]
             record.sequence = row["sequence"]
             record.label = int(row["label"])
@@ -371,8 +412,11 @@ def load_test_records(adapter_path: str | Path) -> list[SequenceRecord]:
     """Records from a *_prott5_structure_adapter.pt test payload (sample_ids, sequences, labels)."""
     payload = torch.load(adapter_path, map_location="cpu", weights_only=False)
     records: list[SequenceRecord] = []
-    for sample_id, sequence, label in zip(payload["sample_ids"], payload["sequences"], payload["labels"]):
+    for position, (sample_id, sequence, label) in enumerate(
+        zip(payload["sample_ids"], payload["sequences"], payload["labels"])
+    ):
         record = SequenceRecord()
+        record.source_index = position
         record.sample_id = str(sample_id)
         record.sequence = str(sequence)
         record.label = int(label)
@@ -751,7 +795,15 @@ def run_cv(
     timing: dict[str, float] = {}
 
     for fold in range(5):
-        train_idx, val_idx = _load_fold_indices(fold_manifest, fold, count)
+        train_idx, val_idx = _load_fold_indices(
+            fold_manifest,
+            fold,
+            count,
+            source_indices=[
+                getattr(record, "source_index", position)
+                for position, record in enumerate(records)
+            ],
+        )
         train_records = [records[i] for i in train_idx]
         val_records = [records[i] for i in val_idx]
         fold_rng = np.random.RandomState(seed * 1000 + fold)

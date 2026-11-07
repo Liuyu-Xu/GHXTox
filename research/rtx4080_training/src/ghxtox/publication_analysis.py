@@ -693,8 +693,8 @@ def generate_publication_analysis(
     summary = {
         "protocol": {
             "paper_benchmarks": {
-                "ToxMSRC": "2025ToxMSRC.docx; identical Train/Test1/Test2 split",
-                "ToxPLTC": "C:/Users/xly74/Downloads/2026JCIM.docx; identical split",
+                "ToxMSRC": "external publication source; identical Train/Test1/Test2 split",
+                "ToxPLTC": "external publication source; identical split",
             },
             "test_labels_used_for_selection": False,
             "bootstrap_iterations": int(bootstrap_iterations),
