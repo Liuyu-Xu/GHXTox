@@ -1,31 +1,10 @@
-"""Sequence submodel based on LoRA-adapted ProtT5 and bidirectional Mamba.
-
-The module implements residue-aligned ProtT5 encoding, low-rank adaptation,
-and a bidirectional state-space classifier. Three independently trained seeds
-are combined outside this module to form the default sequence ensemble.
-
-Commands mirror ghxtox.sequence_chemistry:
-  cv      : 5-fold group-aware OOF, threshold selected on OOF BACC
-  full    : train on the whole training set and save a checkpoint
-  predict : predict a test set and write a probability CSV
-
-Design notes
-------------
-* ProtT5 is tokenized residue-aligned (" ".join(sequence), add_special_tokens=True),
-  matching the existing data/processed/prott5_tokens cache protocol.  The EOS /
-  padding positions are excluded from the Mamba scan and from pooling.
-* LoRA is implemented without a peft dependency: every nn.Linear inside the T5
-  encoder is wrapped by LoRALinear (frozen base + low-rank update).  The wrapper
-  is applied in-place, so the HuggingFace forward path is unchanged.
-* The Mamba S6 selective scan is implemented in pure PyTorch (sequential loop over
-  the sequence).  Peptide lengths are <= 50, so the loop is cheap and avoids the
-  platform-specific mamba-ssm CUDA dependency (it cannot be installed on Windows).
-"""
+"""Frozen ProtT5 and bidirectional Mamba sequence classifier."""
 
 from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import json
 import math
 from pathlib import Path
@@ -156,6 +135,10 @@ def wrap_encoder_lora(encoder: nn.Module, rank: int = 8, alpha: float = 16.0, dr
     """Wrap every nn.Linear in the encoder in-place with LoRALinear.  Returns the number wrapped."""
     for parameter in encoder.parameters():
         parameter.requires_grad_(False)
+    if rank == 0:
+        return 0
+    if rank < 0:
+        raise ValueError("lora_rank must be nonnegative; zero explicitly disables LoRA.")
     wrapped = 0
     for name, module in list(encoder.named_modules()):
         if isinstance(module, nn.Linear):
@@ -167,6 +150,22 @@ def wrap_encoder_lora(encoder: nn.Module, rank: int = 8, alpha: float = 16.0, dr
             setattr(parent, parts[-1], replacement)
             wrapped += 1
     return wrapped
+
+
+def remove_inactive_lora(encoder: nn.Module) -> int:
+    """Remove zero-update adapters atomically; reject active or invalid adapters."""
+    adapters = [(name, module) for name, module in encoder.named_modules()
+                if isinstance(module, LoRALinear)]
+    active = [name for name, module in adapters if torch.count_nonzero(module.lora_B.detach()).item() != 0]
+    if active:
+        raise ValueError("Cannot remove active LoRA adapters: " + ", ".join(active[:3]))
+    for name, module in adapters:
+        parent = encoder
+        parts = name.split(".")
+        for part in parts[:-1]:
+            parent = getattr(parent, part)
+        setattr(parent, parts[-1], module.base)
+    return len(adapters)
 
 
 # ---------------------------------------------------------------------------
@@ -286,7 +285,7 @@ class LoraMamba1D(nn.Module):
         expand: int = 2,
         n_layers: int = 2,
         dropout: float = 0.1,
-        lora_rank: int = 8,
+        lora_rank: int = 0,
         lora_alpha: float = 16.0,
         lora_dropout: float = 0.1,
     ) -> None:
@@ -494,13 +493,46 @@ def build_model(plm: nn.Module, config: dict[str, Any], device: torch.device) ->
         expand=int(config.get("expand", 2)),
         n_layers=int(config.get("n_layers", 2)),
         dropout=float(config.get("dropout", 0.1)),
-        lora_rank=int(config.get("lora_rank", 8)),
+        lora_rank=int(config.get("lora_rank", 0)),
         lora_alpha=float(config.get("lora_alpha", 16.0)),
         lora_dropout=float(config.get("lora_dropout", 0.1)),
     ).to(device)
     if config.get("grad_checkpoint", False):
-        plm.gradient_checkpointing_enable()
+        # The frozen embedding output has no grad. Reentrant checkpointing would
+        # then discard the encoder graph, silently preventing LoRA updates.
+        if "gradient_checkpointing_kwargs" in inspect.signature(plm.gradient_checkpointing_enable).parameters:
+            plm.gradient_checkpointing_enable(
+                gradient_checkpointing_kwargs={"use_reentrant": False}
+            )
+        else:
+            # Older supported Transformers versions lack the kwargs API.
+            plm.gradient_checkpointing_enable()
+            plm.enable_input_require_grads()
     return model
+
+
+def make_training_optimizer(model: nn.Module, config: dict[str, Any]) -> torch.optim.Optimizer:
+    """Keep head and adapter learning rates independently configurable."""
+    base_lr = float(config.get("learning_rate", 3e-4))
+    groups = []
+    for is_lora, lr in [(False, base_lr), (True, float(config.get("lora_learning_rate", base_lr)))]:
+        parameters = [p for n, p in model.named_parameters()
+                      if p.requires_grad and ((".lora_A" in n or ".lora_B" in n) == is_lora)]
+        if parameters:
+            groups.append({"params": parameters, "lr": lr, "name": "lora" if is_lora else "head"})
+    return torch.optim.AdamW(groups, weight_decay=float(config.get("weight_decay", 0.01)))
+
+
+def check_lora_gradients(model: nn.Module) -> dict[str, int]:
+    """Fail loudly when adapters exist but backward did not reach them."""
+    adapters = [(n, p) for n, p in model.named_parameters()
+                if p.requires_grad and (".lora_A" in n or ".lora_B" in n)]
+    missing = [n for n, p in adapters if p.grad is None]
+    if missing:
+        raise RuntimeError("LoRA gradient disconnected: " + ", ".join(missing[:3]))
+    if any(p.grad is not None for p in model.parameters() if not p.requires_grad):
+        raise RuntimeError("Frozen parameters unexpectedly received gradients.")
+    return {"adapter_tensors": len(adapters), "grad_present": len(adapters) - len(missing)}
 
 
 def _probability_metrics(labels: np.ndarray, probabilities: np.ndarray, threshold: float) -> dict[str, float]:
@@ -550,6 +582,8 @@ def train_epoch(
     scaler: _GradScaler | None,
 ) -> None:
     model.train()
+    adapter_before = {n: p.detach().clone() for n, p in model.named_parameters()
+                      if p.requires_grad and ".lora_B" in n}
     for batch in loader:
         batch = {key: value.to(device) if torch.is_tensor(value) else value for key, value in batch.items()}
         optimizer.zero_grad(set_to_none=True)
@@ -558,11 +592,17 @@ def train_epoch(
             loss = loss_fn(logits, batch["label"])
         if scaler is not None:
             scaler.scale(loss).backward()
+            check_lora_gradients(model)
             scaler.step(optimizer)
             scaler.update()
         else:
             loss.backward()
+            check_lora_gradients(model)
             optimizer.step()
+    if adapter_before:
+        current = dict(model.named_parameters())
+        if not any(not torch.equal(old, current[n].detach()) for n, old in adapter_before.items()):
+            raise RuntimeError("LoRA B did not update during the epoch; inspect learning rate, AMP and gradients.")
 
 
 @torch.no_grad()
@@ -607,8 +647,8 @@ def validate_public_checkpoint_payload(
     experiment = checkpoint_config.get("experiment", {}).get("name")
     if experiment != PUBLIC_1D_EXPERIMENT:
         raise ValueError(
-            f"{checkpoint_path}: experiment {experiment!r} does not match the published "
-            f"sequence-submodel configuration {PUBLIC_1D_EXPERIMENT!r}."
+            f"{checkpoint_path}: experiment {experiment!r} is not the public 1D expert "
+            f"{PUBLIC_1D_EXPERIMENT!r}."
         )
     for key in PUBLIC_1D_ARCHITECTURE_KEYS:
         if checkpoint_config.get(key) != reference_config.get(key):
@@ -648,6 +688,26 @@ def validate_public_checkpoint_payload(
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
+def validate_no_lora_checkpoint_payload(
+    payload: dict[str, Any], reference_config: dict[str, Any], *,
+    model: nn.Module | None = None, checkpoint_path: str | Path = "<checkpoint>",
+) -> None:
+    """Validate new no-LoRA training artifacts without weakening legacy checks."""
+    if not isinstance(payload, dict) or payload.get("config") != reference_config:
+        raise ValueError(f"{checkpoint_path}: checkpoint/config mismatch.")
+    if int(reference_config.get("lora_rank", 0)) != 0:
+        raise ValueError(f"{checkpoint_path}: expected no-LoRA configuration.")
+    state = payload.get("model_state")
+    if not isinstance(state, dict) or not state or any(".lora_" in name for name in state):
+        raise ValueError(f"{checkpoint_path}: invalid no-LoRA checkpoint state.")
+    if not any("forward_scan" in k for k in state) or not any("backward_scan" in k for k in state):
+        raise ValueError(f"{checkpoint_path}: bidirectional Mamba parameters are absent.")
+    if model is not None:
+        expected = {name for name, p in model.named_parameters() if p.requires_grad}
+        if set(state) != expected:
+            raise ValueError(f"{checkpoint_path}: trainable-state contract mismatch.")
+
+
 def run_cv(
     records: list[SequenceRecord],
     fold_manifest: str | Path,
@@ -666,15 +726,10 @@ def run_cv(
     timing: dict[str, float] = {}
 
     for fold in range(5):
-        fold_seed = int(seed) * 1000 + fold
-        torch.manual_seed(fold_seed)
-        np.random.seed(fold_seed)
-        if device.type == "cuda":
-            torch.cuda.manual_seed_all(fold_seed)
         train_idx, val_idx = _load_fold_indices(fold_manifest, fold, count)
         train_records = [records[i] for i in train_idx]
         val_records = [records[i] for i in val_idx]
-        fold_rng = np.random.RandomState(fold_seed)
+        fold_rng = np.random.RandomState(seed * 1000 + fold)
         train_records = mutation_augment_records(train_records, val_records, config, fold_rng)
         n_pos = sum(1 for record in train_records if record.label == 1)
         n_neg = len(train_records) - n_pos
@@ -682,11 +737,7 @@ def run_cv(
         model = build_model(plm, config, device)
         pos_weight = torch.tensor(n_neg / max(n_pos, 1), device=device)
         loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-        optimizer = torch.optim.AdamW(
-            [parameter for parameter in model.parameters() if parameter.requires_grad],
-            lr=float(config.get("learning_rate", 3e-4)),
-            weight_decay=float(config.get("weight_decay", 0.01)),
-        )
+        optimizer = make_training_optimizer(model, config)
         collator = LoraMambaCollator(tokenizer, max_length=int(config.get("max_length", 128)))
         train_loader = DataLoader(
             LoraMambaDataset(train_records), batch_size=int(config.get("batch_size", 16)),
@@ -706,7 +757,7 @@ def run_cv(
         if output_dir is not None:
             checkpoint_path = Path(output_dir) / f"fold{fold}_seed{seed}.pt"
             torch.save({
-                "artifact_type": "ghxtox_lora_bimamba_1d_checkpoint",
+                "artifact_type": ("ghxtox_no_lora_bimamba_1d_checkpoint" if int(config.get("lora_rank", 0)) == 0 else "ghxtox_lora_bimamba_1d_checkpoint"),
                 "schema_version": 1,
                 "model_state": _trainable_state_dict(model),
                 "config": config,
@@ -758,11 +809,7 @@ def train_full(
     n_pos = sum(1 for record in records if record.label == 1)
     n_neg = len(records) - n_pos
     loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(n_neg / max(n_pos, 1), device=device))
-    optimizer = torch.optim.AdamW(
-        [parameter for parameter in model.parameters() if parameter.requires_grad],
-        lr=float(config.get("learning_rate", 3e-4)),
-        weight_decay=float(config.get("weight_decay", 0.01)),
-    )
+    optimizer = make_training_optimizer(model, config)
     collator = LoraMambaCollator(tokenizer, max_length=int(config.get("max_length", 128)))
     loader = DataLoader(
         LoraMambaDataset(records), batch_size=int(config.get("batch_size", 16)),
@@ -775,7 +822,7 @@ def train_full(
         train_epoch(model, loader, optimizer, loss_fn, device, use_amp, scaler)
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     torch.save({
-        "artifact_type": "ghxtox_lora_bimamba_1d_checkpoint",
+        "artifact_type": ("ghxtox_no_lora_bimamba_1d_checkpoint" if int(config.get("lora_rank", 0)) == 0 else "ghxtox_lora_bimamba_1d_checkpoint"),
         "schema_version": 1,
         "model_state": _trainable_state_dict(model),
         "config": config,
@@ -793,16 +840,18 @@ def predict_csv(
     output_csv: str | Path,
 ) -> None:
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    validate_public_checkpoint_payload(payload, config, checkpoint_path=checkpoint)
+    validator = validate_no_lora_checkpoint_payload if int(config.get("lora_rank", 0)) == 0 else validate_public_checkpoint_payload
+    validator(payload, config, checkpoint_path=checkpoint)
     plm = _load_plm(config, device)
     model = build_model(plm, config, device)
-    validate_public_checkpoint_payload(payload, config, model=model, checkpoint_path=checkpoint)
+    validator(payload, config, model=model, checkpoint_path=checkpoint)
     missing, unexpected = model.load_state_dict(payload["model_state"], strict=False)
     expected_missing = set(model.state_dict()) - set(payload["model_state"])
     if unexpected or set(missing) != expected_missing:
         raise ValueError(
             f"{checkpoint}: unsafe partial load; missing={missing[:5]}, unexpected={unexpected[:5]}."
         )
+    remove_inactive_lora(model.plm.encoder)
     collator = LoraMambaCollator(tokenizer, max_length=int(config.get("max_length", 128)))
     probabilities = predict_probs(model, LoraMambaDataset(records), collator, device, int(config.get("batch_size", 16)), bool(config.get("fp16", True)))
     Path(output_csv).parent.mkdir(parents=True, exist_ok=True)
@@ -820,13 +869,11 @@ def predict_csv(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Train or evaluate the LoRA-ProtT5 bidirectional Mamba sequence submodel."
-    )
+    parser = argparse.ArgumentParser(description="Frozen ProtT5 + BiMamba 1D expert; legacy LoRA checkpoint compatibility")
     sub = parser.add_subparsers(dest="command", required=True)
     p_cv = sub.add_parser("cv")
     p_cv.add_argument("--fold-manifest", required=True)
-    p_cv.add_argument("--config", required=True)
+    p_cv.add_argument("--config", default="configs/no_lora_mamba_1d_autodl.json")
     p_cv.add_argument("--seed", type=int, default=42)
     p_cv.add_argument("--output-dir", required=True)
     p_cv.add_argument("--device", default="auto")
@@ -835,7 +882,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_cv.add_argument("--batch-size", type=int, default=None, help="Override config batch_size.")
     p_full = sub.add_parser("full")
     p_full.add_argument("--fold-manifest", required=True)
-    p_full.add_argument("--config", required=True)
+    p_full.add_argument("--config", default="configs/no_lora_mamba_1d_autodl.json")
     p_full.add_argument("--seed", type=int, default=42)
     p_full.add_argument("--output", required=True)
     p_full.add_argument("--device", default="auto")

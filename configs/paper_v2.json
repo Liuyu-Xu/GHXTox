@@ -1,0 +1,32 @@
+{
+  "sequence_seeds": [
+    42,
+    123,
+    2025,
+    314,
+    2718,
+    2026
+  ],
+  "sequence_encoder": "Rostlab/prot_t5_xl_half_uniref50-enc",
+  "sequence_encoder_frozen": true,
+  "sequence_calibration": {
+    "input": "logit of the arithmetic mean of the six seed probabilities",
+    "clip_epsilon": 1e-06,
+    "fit_data": "training out-of-fold predictions",
+    "slope": 0.6261053000994811,
+    "intercept": -0.29059554950148314
+  },
+  "structural_encoder": "ESMFold",
+  "structures_per_peptide": 1,
+  "chemical_site_branch": false,
+  "multi_conformer_residual_inference": false,
+  "sequence_weight": 0.72,
+  "structural_weight": 0.28,
+  "decision_threshold": 0.47022256531284556,
+  "bootstrap_replicates": 5000,
+  "whole_test_bootstrap_seeds": [
+    20261107,
+    20261108
+  ],
+  "identity_bootstrap_seed_start": 20261125
+}

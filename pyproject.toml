@@ -5,40 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ghxtox"
 version = "0.1.0"
-description = "Sequence-structure fusion for peptide toxicity prediction."
-readme = "README.md"
-requires-python = ">=3.9"
-dependencies = [
-    "numpy>=1.23",
-    "torch>=2.0",
-    "networkx>=2.8",
-]
+description = "Peptide toxicity prediction and benchmark evaluation"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26,<3", "scikit-learn>=1.4,<2"]
 
 [project.optional-dependencies]
-metrics = ["scikit-learn>=1.2"]
-similarity = ["biopython>=1.80"]
-reporting = ["matplotlib>=3.7", "scikit-learn>=1.2"]
-plm = ["fair-esm>=2.0.0", "transformers>=4.30", "sentencepiece>=0.1.99"]
-esmfold = ["fair-esm[esmfold]>=2.0.0"]
-atom-graph = ["rdkit>=2023.9"]
-dev = ["pytest>=8.0,<9"]
+models = ["torch>=2.1", "networkx>=2.8", "transformers>=4.30", "sentencepiece>=0.1.99"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-# Keep archived research snapshots and their copied tests out of the public
-# package test run.  Those suites have their own environment and entrypoint.
-testpaths = ["tests"]
-
-[project.scripts]
-ghxtox-preprocess = "ghxtox.preprocess:main"
-ghxtox-train = "ghxtox.train:main"
-ghxtox-predict = "ghxtox.multidimensional_default:main"
-ghxtox-structure-predict = "ghxtox.predict:main"
-ghxtox-evaluate = "ghxtox.evaluate:main"
-ghxtox-esmfold-cache = "ghxtox.esmfold_cache:main"
-ghxtox-prott5-tokens = "ghxtox.prott5_tokens:main"
-
-[project.urls]
-Repository = "https://github.com/Liuyu-Xu/GHXTox"

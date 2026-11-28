@@ -1,3 +1,5 @@
-from ghxtox.models.dual_modal import GHXToxModel
+"""Structural models used in GHXTox."""
+
+from .dual_modal import GHXToxModel
 
 __all__ = ["GHXToxModel"]

@@ -33,11 +33,11 @@ class ChemicalSiteInteractionBranch(nn.Module):
         use_orientation: bool = True,
         use_interaction_types: bool = True,
         use_plddt: bool = True,
+        use_plddt_weighting: bool = True,
         use_hydrophobic_sites: bool = True,
         max_site_slots: int = 2,
         exclude_same_residue_edges: bool = True,
         zero_init_residual: bool = True,
-        use_plddt_weighting: bool = True,
     ) -> None:
         super().__init__()
         self.max_distance = float(max_distance)
@@ -173,8 +173,7 @@ class ChemicalSiteInteractionBranch(nn.Module):
             parts.append(pair_confidence.unsqueeze(-1))
         edge_features = torch.cat(parts, dim=-1)
         message_weight = (
-            pair_confidence
-            if self.use_plddt and self.use_plddt_weighting
+            pair_confidence if self.use_plddt and self.use_plddt_weighting
             else torch.ones_like(pair_confidence)
         )
         return edge_features, message_weight

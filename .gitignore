@@ -1,150 +1,15 @@
-# Python caches and build products
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.venv/
 *.egg-info/
 build/
 dist/
-.pytest_cache/
-
-# Virtual environments
-.env/
-.venv/
-env/
-venv/
-
-# Editors and operating-system files
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
-
-# Local review and temporary directories
-.cache/
-.codex*
-.public_release_check*/
-_docx_review_render/
-tmp/
-temp/
-artifacts/
-
-# Generated datasets, structures, checkpoints, and results
-data/
+outputs/
 runs/
-output/
-results/
-figures_archive/
-paper_figures/
-GHXTox_Figure/
-reports/
-experiments/
-
-# Model and array files
+checkpoints/
 *.pt
 *.pth
-*.ckpt
+*.bin
 *.safetensors
-*.h5
-*.npy
-*.npz
-
-# Archives
-*.zip
-*.tar.gz
-*.tgz
-*.7z
-*.rar
-
-# Manuscripts and local publication files
-/*.docx
-/*.pptx
-/*.pdf
-/*.png
-/*.tex
-/*.aux
-/*.bbl
-/*.blg
-/*.log
-/*.out
-/*.fls
-/*.fdb_latexmk
-/*.synctex.gz
-/_extract_final.txt
-/paper_citations.csv
-/reference_papers_innovations.csv
-/references.bib
-/GHXTox_references_standardized.csv
-
-# Datasets are local inputs and are not distributed with the source release
-dataset/
-
-# Machine-local backup inventories
-docs/
-
-# Internal experiment and review workspaces
-configs/history/
-research/esm2_coupling_pilot/
-research/reviewer_revision_20261021/
-
-# Internal publication-audit tests
-tests/test_expert_disagreement_analysis.py
-tests/test_selective_prediction_current_default_v2.py
-tests/test_selective_prediction_formal.py
-tests/test_selective_prediction_test_transfer.py
-
-# Internal research code retained outside the public release
-scripts/
-configs/*.json
-!configs/default.json
-!configs/default_multidimensional_fusion.json
-!configs/lora_mamba_1d_autodl.json
-src/ghxtox/*.py
-!src/ghxtox/__init__.py
-!src/ghxtox/atom_graph.py
-!src/ghxtox/chemical_sites.py
-!src/ghxtox/conformer_features.py
-!src/ghxtox/conformer_cache.py
-!src/ghxtox/colabfold_ensemble_cache.py
-!src/ghxtox/constants.py
-!src/ghxtox/data.py
-!src/ghxtox/esmfold_cache.py
-!src/ghxtox/evaluate.py
-!src/ghxtox/fasta.py
-!src/ghxtox/features.py
-!src/ghxtox/folds.py
-!src/ghxtox/geometry_features.py
-!src/ghxtox/lora_mamba_1d.py
-!src/ghxtox/metrics.py
-!src/ghxtox/multidimensional_default.py
-!src/ghxtox/nested_folds.py
-!src/ghxtox/oof.py
-!src/ghxtox/pepflow_batch.py
-!src/ghxtox/predict.py
-!src/ghxtox/preprocess.py
-!src/ghxtox/prott5_tokens.py
-!src/ghxtox/selective_prediction.py
-!src/ghxtox/structure.py
-!src/ghxtox/structure_inference.py
-!src/ghxtox/train.py
-!src/ghxtox/utils.py
-src/ghxtox/_legacy/
-tests/*.py
-!tests/test_conformer_features.py
-!tests/test_conformer_cache.py
-!tests/test_colabfold_ensemble_cache.py
-!tests/test_default_model_contract.py
-!tests/test_nested_folds.py
-!tests/test_prott5_tokens.py
-!tests/test_pepflow_batch.py
-!tests/test_selective_prediction.py
-
-# Research snapshot: selected text assets only; binaries remain excluded.
-!research/workbench/**/
-!research/workbench/**/*.csv
-!research/workbench/**/*.tsv
-!research/workbench/**/*.gz
-!research/workbench/scripts/**
-!research/workbench/runs/**
-!research/legacy_hypeptox/**/
-!research/legacy_hypeptox/**/*.csv
-!research/legacy_hypeptox/**/*.tsv
-!tests/test_no_inner_transformer_default.py
+*.log

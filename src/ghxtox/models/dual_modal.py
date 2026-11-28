@@ -16,6 +16,7 @@ from ghxtox.features import RESIDUE_FEATURE_DIM
 from ghxtox.geometry_features import STRUCTURE_FEATURE_DIM
 from ghxtox.atom_graph import ATOM_FEATURE_DIM, EDGE_FEATURE_DIM
 from ghxtox.models.atom_graph import AtomGraphBranch
+from ghxtox.models.soft_cys_topology import SoftCysTopologyBranch
 from ghxtox.models.chemical_sites import ChemicalSiteInteractionBranch
 from ghxtox.models.conformer_graph import ConformerChemicalSetEncoder
 from ghxtox.models.layers import (
@@ -150,9 +151,6 @@ class GHXToxModel(nn.Module):
             enhanced_edge_features=bool(model_cfg.get("enhanced_edge_features", False)),
             local_frame_edge_features=bool(model_cfg.get("local_frame_edge_features", False)),
             backbone_geometry_edge_features=bool(model_cfg.get("backbone_geometry_edge_features", False)),
-            sequence_separation_normalization=str(
-                model_cfg.get("sequence_separation_normalization", "batch_length_legacy")
-            ),
         )
         self.chemical_site_branch = None
         if bool(model_cfg.get("chemical_site_branch", False)):
@@ -179,6 +177,7 @@ class GHXToxModel(nn.Module):
                     model_cfg.get("chemical_site_use_interaction_types", True)
                 ),
                 use_plddt=bool(model_cfg.get("chemical_site_use_plddt", True)),
+                use_plddt_weighting=bool(model_cfg.get("chemical_site_use_plddt_weighting", True)),
                 use_hydrophobic_sites=bool(
                     model_cfg.get("chemical_site_use_hydrophobic_sites", True)
                 ),
@@ -189,9 +188,17 @@ class GHXToxModel(nn.Module):
                 zero_init_residual=bool(
                     model_cfg.get("chemical_site_zero_init_residual", True)
                 ),
-                use_plddt_weighting=bool(
-                    model_cfg.get("chemical_site_use_plddt_weighting", True)
-                ),
+            )
+        self.soft_cys_topology = None
+        if bool(model_cfg.get("soft_cys_topology", False)):
+            if self.modality not in {"fusion", "spatial_only"}:
+                raise ValueError("Soft Cys topology supports fusion or spatial_only")
+            self.soft_cys_topology = SoftCysTopologyBranch(
+                hidden_dim=hidden_dim,
+                max_distance=float(model_cfg.get("topology_max_distance", 8.0)),
+                max_candidates=int(model_cfg.get("topology_max_candidates", 8)),
+                mode=str(model_cfg.get("topology_mode", "topology")),
+                temperature=float(model_cfg.get("topology_temperature", 1.0)),
             )
         self.fusion = PLDDTAwareFusion(
             residue_feature_dim=RESIDUE_FEATURE_DIM,
@@ -577,6 +584,11 @@ class GHXToxModel(nn.Module):
             )
             spatial_h = spatial_h + chemical_residual
 
+        topology_diagnostics = {}
+        if self.soft_cys_topology is not None:
+            topology_residual, topology_diagnostics = self.soft_cys_topology(spatial_h, batch)
+            spatial_h = spatial_h + topology_residual
+
         if self.modality == "residual_experts":
             assert sequence_h is not None
             required = (
@@ -642,6 +654,8 @@ class GHXToxModel(nn.Module):
                 "embedding": pooled,
                 "node_gate": torch.ones_like(batch["plddt"]),
                 "global_gate": torch.ones(batch_size, device=spatial_h.device, dtype=spatial_h.dtype),
+                **chemical_diagnostics,
+                **topology_diagnostics,
             }
 
         assert sequence_h is not None
@@ -693,6 +707,7 @@ class GHXToxModel(nn.Module):
             "fused_nodes": fused_nodes,
             **diagnostics,
             **chemical_diagnostics,
+            **topology_diagnostics,
             **conformer_diagnostics,
             **conformer_graph_diagnostics,
         }
