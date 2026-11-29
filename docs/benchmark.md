@@ -6,7 +6,7 @@ The [ToxMSRC archive](https://doi.org/10.5281/zenodo.15668530) supplies the sequ
 
 ## Manuscript model
 
-The sequence submodel uses a frozen ProtT5 encoder and a bidirectional Mamba classifier. Six independently fitted classifiers contribute equal weight to the mean sequence probability. A Platt calibrator is fitted to the logit of the mean out-of-fold probability using the training labels. The first three and last three seeds share the held-out fold assignments, with different inner training procedures.
+The sequence submodel uses a frozen ProtT5 encoder and a bidirectional Mamba classifier. Six independently fitted classifiers contribute equal weight to the mean sequence probability. A Platt calibrator is fitted to the logit of the mean out-of-fold probability using the training labels. All six seeds used the same five outer folds for calibration. For seeds 42, 123, and 2025, calibration used the held-out predictions from the original five-fold runs. For seeds 314, 2718, and 2026, it used the outer-fold predictions from runs with a group-based inner split. In those runs, only the inner training subset was used for gradient updates.
 
 The structural submodel uses ESM-2 residue features and C-alpha geometry from one ESMFold-predicted structure per peptide. It uses two residue Transformer layers, three EGNN layers, and cross-attention with pLDDT-aware weighting and gating. Manuscript inference uses the single-structure base output. Chemical sites and multi-conformer residual corrections are disabled for this prediction mode. The structural checkpoint configuration records auxiliary modules needed to load the saved state.
 
